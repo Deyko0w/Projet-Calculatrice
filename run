@@ -1,0 +1,11 @@
+#! /bin/sh
+export SDL_VIDEODRIVER=fbcon
+unset SDL_NOMOUSE
+export TSLIB_TSDEVICE=/dev/input/event3
+export TSLIB_CONFFILE=/etc/ts.conf
+export TSLIB_PLUGINDIR=/usr/lib/ts
+export TSLIB_CALIBFILE=/etc/pointercal
+export SDL_MOUSEDRV=TSLIB
+export SDL_MOUSEDEV=/dev/input/event3
+
+./arm_app

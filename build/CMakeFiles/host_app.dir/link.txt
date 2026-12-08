@@ -1,0 +1,1 @@
+/usr/bin/c++ -Wl,--dependency-file=CMakeFiles/host_app.dir/link.d CMakeFiles/host_app.dir/main.c.o CMakeFiles/host_app.dir/k_csdk.c.o CMakeFiles/host_app.dir/k_hw.c.o -o host_app  libetude_r.a libetude_r2.a libetude_c.a libeval_base.a -lm /usr/lib/x86_64-linux-gnu/libSDLmain.a /usr/lib/x86_64-linux-gnu/libSDL.so

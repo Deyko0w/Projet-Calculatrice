@@ -1,0 +1,5 @@
+#! /bin/bash
+make clean
+cd ..
+zip sdkg2.zip sdkg2/*
+        

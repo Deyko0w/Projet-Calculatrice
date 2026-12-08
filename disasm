@@ -1,0 +1,55 @@
+#!/bin/bash
+
+# Configuration par défaut
+OBJDUMP="arm-linux-gnueabihf-objdump"
+
+if ! command -v "$OBJDUMP" &> /dev/null; then
+    echo "Erreur : $OBJDUMP n'est pas installé ou introuvable dans le PATH." >&2
+    exit 1
+fi
+
+usage() {
+    echo "Usage: $0 <fichier_elf> [adresse_debut] [adresse_fin]"
+    echo "Exemple: $0 arm_app"
+    echo "Exemple: $0 arm_app 0x10400 0x10500"
+    exit 1
+}
+
+[ $# -lt 1 ] && usage
+
+INPUT_ELF="$1"
+START_ADDR="$2"
+STOP_ADDR="$3"
+
+if [ ! -f "$INPUT_ELF" ]; then
+    echo "Erreur : Le fichier '$INPUT_ELF' n'existe pas." >&2
+    exit 1
+fi
+
+OUTPUT_ASM="${INPUT_ELF}_text.asm"
+EXTRA_FLAGS=()
+
+# Ajout des adresses si elles sont renseignées
+if [ -n "$START_ADDR" ]; then
+    EXTRA_FLAGS+=("--start-address=$START_ADDR")
+fi
+
+if [ -n "$STOP_ADDR" ]; then
+    EXTRA_FLAGS+=("--stop-address=$STOP_ADDR")
+fi
+
+echo "Désassemblage de la section .text de $INPUT_ELF..."
+
+# Options :
+# -d / --disassemble : Désassemble les sections de code
+# -j .text          : Cible uniquement la section .text
+# -m arm            : Force l'architecture ARM
+# -C                : Démangle les noms de symboles C++
+"$OBJDUMP" -d -j .text -m arm -C "${EXTRA_FLAGS[@]}" "$INPUT_ELF" > "$OUTPUT_ASM"
+
+if [ $? -eq 0 ]; then
+    echo "Désassemblage terminé : $OUTPUT_ASM"
+else
+    echo "Erreur lors du désassemblage." >&2
+    exit 1
+fi

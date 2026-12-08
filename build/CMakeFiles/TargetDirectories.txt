@@ -1,0 +1,7 @@
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/eval_base.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/etude_r.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/etude_r2.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/etude_c.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/host_app.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/edit_cache.dir
+/home/ianis/Downloads/projet calculatrice/build/CMakeFiles/rebuild_cache.dir

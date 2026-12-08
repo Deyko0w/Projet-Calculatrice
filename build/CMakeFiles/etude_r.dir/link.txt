@@ -1,2 +1,0 @@
-/usr/bin/ar qc libetude_r.a CMakeFiles/etude_r.dir/maths/r/etude_r.cc.o
-/usr/bin/ranlib libetude_r.a

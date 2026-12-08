@@ -1,2 +1,0 @@
-/usr/bin/ar qc libeval_base.a CMakeFiles/eval_base.dir/maths/base/eval_base.cc.o
-/usr/bin/ranlib libeval_base.a

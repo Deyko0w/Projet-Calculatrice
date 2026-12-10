@@ -27,7 +27,12 @@ typedef enum {
     MODE_GRAPH_EDIT,
     MODE_GRAPH_MENU,   // Choix (dérivée, intégrale, max, min)
     MODE_GRAPH_INPUT,  // Saisie de x0 ou [a, b]
-    MODE_GRAPH_VIEW
+    MODE_GRAPH_VIEW,
+    MODE_MATRIX_SIZE,  // Saisie du nombre de sommets
+    MODE_MATRIX_EDIT,  // Edition de la matrice d'adjacence
+    MODE_MATRIX_MENU,  // Menu des algorithmes de graphes
+    MODE_MST_VIEW,     // Affichage du graphe avant calcul du MST
+    MODE_ALGO_PLACEHOLDER
 } AppMode;
 
 static AppMode mode_actuel = MODE_CALC;
@@ -49,6 +54,33 @@ static int input_sel = 0;              // 0=premier champ, 1=deuxieme champ
 static char champ_x0[32] = "0";
 static char champ_a[32]  = "0";
 static char champ_b[32]  = "1";
+
+/* =====================================================
+   MODE MATRICE D'ADJACENCE
+   ===================================================== */
+#define MATRIX_MAX_VERTICES 8
+
+// Matrice accessible au reste du programme.
+// adjacency_matrix[i][j] contient le poids de l'arc i -> j.
+// La valeur 0 signifie qu'aucun arc n'est present.
+double adjacency_matrix[MATRIX_MAX_VERTICES][MATRIX_MAX_VERTICES] = {{0.0}};
+int adjacency_vertex_count = 0;
+
+static char matrix_size_text[4] = "3";
+static int matrix_cursor_row = 0;
+static int matrix_cursor_col = 0;
+static int matrix_saved = 0;
+static char matrix_cell_text[32] = "";
+static int matrix_cell_editing = 0;
+static int matrix_menu_sel = 0;
+static const char *algo_placeholder_title = "";
+
+static void draw_matrix_size(void);
+static void draw_matrix_edit(void);
+static void draw_matrix_menu(void);
+static void draw_mst_graph(void);
+static void draw_algo_placeholder(void);
+static void traiter_touche_matrix_menu(int key);
 
 /* =====================================================
    AFFICHAGE
@@ -176,6 +208,237 @@ static void draw_graph_input(void) {
         "EXE:Calculer | ESC:Annuler", false);
 
     sync_screen();
+}
+
+/* =====================================================
+   AFFICHAGE ET SAISIE DE LA MATRICE D'ADJACENCE
+   ===================================================== */
+static void draw_matrix_size(void) {
+    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
+    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
+    os_draw_string_medium(6, 3, SDK_WHITE, 0x39E7, "NOUVEAU GRAPHE", false);
+
+    os_draw_string_medium(12, 55, SDK_BLACK, 0xEF7D,
+        "Nombre de sommets :", false);
+    os_fill_rect(12, 82, 110, 30, 0x02D9);
+    os_draw_string_medium(22, 88, SDK_WHITE, 0x02D9,
+        matrix_size_text, false);
+
+    os_draw_string_small(12, 132, SDK_BLACK, 0xEF7D,
+        "Choisir une taille entre 1 et 8.", false);
+    os_draw_string_small(12, 151, SDK_BLACK, 0xEF7D,
+        "EXE : creer la matrice", false);
+    os_draw_string_small(12, 169, SDK_BLACK, 0xEF7D,
+        "ESC : annuler", false);
+    sync_screen();
+}
+
+static void draw_matrix_edit(void) {
+    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
+    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
+
+    char titre[64];
+    snprintf(titre, sizeof(titre), "MATRICE D'ADJACENCE (%d x %d)",
+             adjacency_vertex_count, adjacency_vertex_count);
+    os_draw_string_small(5, 4, SDK_WHITE, 0x39E7, titre, false);
+
+    // Les cases sont assez compactes pour afficher jusqu'a 8 sommets.
+    const int cell_w = 34;
+    const int cell_h = 16;
+    const int x0 = (LCD_WIDTH_PX - adjacency_vertex_count * cell_w) / 2;
+    const int y0 = 48;
+
+    for (int j = 0; j < adjacency_vertex_count; ++j) {
+        char label[4];
+        snprintf(label, sizeof(label), "%d", j + 1);
+        os_draw_string_small(x0 + j * cell_w + 12, 29,
+                             SDK_BLACK, 0xEF7D, label, false);
+    }
+
+    for (int i = 0; i < adjacency_vertex_count; ++i) {
+        char label[4];
+        snprintf(label, sizeof(label), "%d", i + 1);
+        os_draw_string_small(x0 - 16, y0 + i * cell_h + 5,
+                             SDK_BLACK, 0xEF7D, label, false);
+
+        for (int j = 0; j < adjacency_vertex_count; ++j) {
+            int selected = (i == matrix_cursor_row && j == matrix_cursor_col);
+            int bg = selected ? 0x02D9 : SDK_WHITE;
+            int fg = selected ? SDK_WHITE : SDK_BLACK;
+            int x = x0 + j * cell_w;
+            int y = y0 + i * cell_h;
+
+            os_fill_rect(x, y, cell_w - 2, cell_h - 2, bg);
+            char value[32];
+            if (selected && matrix_cell_editing) {
+                snprintf(value, sizeof(value), "%s_", matrix_cell_text);
+            } else {
+                // Format compact pour tenir dans une cellule.
+                snprintf(value, sizeof(value), "%.2g", adjacency_matrix[i][j]);
+            }
+            os_draw_string_small(x + 3, y + 4, fg, bg, value, false);
+        }
+    }
+
+    int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
+    os_fill_rect(0, help_y, LCD_WIDTH_PX, 18, 0x39E7);
+    os_draw_string_small(4, help_y + 3, SDK_WHITE, 0x39E7,
+        "Nombre reel: saisir  Fleches:valider  EXE:fin", false);
+    sync_screen();
+}
+
+/* =====================================================
+   MENU DES ALGORITHMES ET AFFICHAGE DU GRAPHE
+   ===================================================== */
+static void draw_matrix_menu(void) {
+    const char *options[3] = {
+        "Minimum spanning tree",
+        "Maximal flow",
+        "Latest commun ancestor"
+    };
+    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
+    os_fill_rect(0, 0, LCD_WIDTH_PX, 22, 0x39E7);
+    os_draw_string_medium(7, 4, SDK_WHITE, 0x39E7, "GRAPH ALGORITHMS", false);
+
+    for (int i = 0; i < 3; ++i) {
+        int y = 42 + i * 42;
+        int bg = (i == matrix_menu_sel) ? 0x02D9 : SDK_WHITE;
+        int fg = (i == matrix_menu_sel) ? SDK_WHITE : SDK_BLACK;
+        os_fill_rect(8, y, LCD_WIDTH_PX - 16, 30, bg);
+        os_draw_string_medium(15, y + 7, fg, bg, options[i], false);
+    }
+
+    int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
+    os_fill_rect(0, help_y, LCD_WIDTH_PX, 18, 0x39E7);
+    os_draw_string_small(4, help_y + 3, SDK_WHITE, 0x39E7,
+                         "Haut/Bas: choix | EXE: ouvrir | ESC: calculatrice", false);
+    sync_screen();
+}
+
+static void graph_draw_line(int x0, int y0, int x1, int y1, int color) {
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        if (x0 >= 0 && x0 < LCD_WIDTH_PX && y0 >= 0 && y0 < LCD_HEIGHT_PX)
+            os_set_pixel(x0, y0, color);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void graph_draw_circle(int cx, int cy, int radius, int color) {
+    int x = radius, y = 0, err = 1 - radius;
+    while (x >= y) {
+        int px[8] = {cx+x, cx+y, cx-y, cx-x, cx-x, cx-y, cx+y, cx+x};
+        int py[8] = {cy+y, cy+x, cy+x, cy+y, cy-y, cy-x, cy-x, cy-y};
+        for (int i = 0; i < 8; ++i)
+            if (px[i] >= 0 && px[i] < LCD_WIDTH_PX && py[i] >= 0 && py[i] < LCD_HEIGHT_PX)
+                os_set_pixel(px[i], py[i], color);
+        ++y;
+        if (err < 0) err += 2 * y + 1;
+        else { --x; err += 2 * (y - x) + 1; }
+    }
+}
+
+static void draw_mst_graph(void) {
+    int cx = LCD_WIDTH_PX / 2;
+    int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
+    int graph_top = 22;
+    int graph_bottom = help_y - 4;
+    int cy = (graph_top + graph_bottom) / 2;
+    int radius_y = (graph_bottom - graph_top) / 2 - 15;
+    int radius_x = LCD_WIDTH_PX / 2 - 28;
+    int radius = radius_y < radius_x ? radius_y : radius_x;
+    if (radius < 18) radius = 18;
+    const int vertex_radius = 10;
+    int vx[MATRIX_MAX_VERTICES], vy[MATRIX_MAX_VERTICES];
+    int n = adjacency_vertex_count;
+
+    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, SDK_WHITE);
+    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
+    os_draw_string_small(5, 4, SDK_WHITE, 0x39E7, "MINIMUM SPANNING TREE - GRAPHE", false);
+
+    if (n <= 0) {
+        os_draw_string_medium(10, 70, SDK_BLACK, SDK_WHITE, "Aucun graphe defini", false);
+        sync_screen();
+        return;
+    }
+
+    // Positions sur un cercle : sommets d'un n-gone regulier.
+    for (int i = 0; i < n; ++i) {
+        double angle = -1.57079632679489661923 + 6.28318530717958647692 * i / n;
+        vx[i] = cx + (int)(radius * cos(angle));
+        vy[i] = cy + (int)(radius * sin(angle));
+    }
+
+    // Une ligne par paire de sommets reliee dans au moins un sens.
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            double wij = adjacency_matrix[i][j];
+            double wji = adjacency_matrix[j][i];
+            if (wij != 0.0 || wji != 0.0) {
+                graph_draw_line(vx[i], vy[i], vx[j], vy[j], 0x4208);
+                char poids[24];
+                int mx = (vx[i] + vx[j]) / 2;
+                int my = (vy[i] + vy[j]) / 2;
+                if (wij != 0.0 && wji != 0.0) {
+                    snprintf(poids, sizeof(poids), "%.3g/%.3g", wij, wji);
+                    os_fill_rect(mx - 20, my - 7, 40, 12, SDK_WHITE);
+                    os_draw_string_small(mx - 18, my - 6, 0x001F, SDK_WHITE, poids, false);
+                } else {
+                    snprintf(poids, sizeof(poids), "%.4g", wij != 0.0 ? wij : wji);
+                    os_fill_rect(mx - 15, my - 7, 30, 12, SDK_WHITE);
+                    os_draw_string_small(mx - 13, my - 6, 0x001F, SDK_WHITE, poids, false);
+                }
+            }
+        }
+    }
+
+    // Sommets dessines par-dessus les aretes.
+    for (int i = 0; i < n; ++i) {
+        graph_draw_circle(vx[i], vy[i], vertex_radius, 0x001F);
+        // Petit fond blanc pour garantir la lisibilite du numero.
+        os_fill_rect(vx[i] - 7, vy[i] - 5, 14, 10, SDK_WHITE);
+        char label[4];
+        snprintf(label, sizeof(label), "%d", i + 1);
+        os_draw_string_small(vx[i] - (i + 1 < 10 ? 3 : 6), vy[i] - 4,
+                             SDK_BLACK, SDK_WHITE, label, false);
+    }
+
+    os_fill_rect(0, help_y, LCD_WIDTH_PX, 18, 0x39E7);
+    os_draw_string_small(4, help_y + 3, SDK_WHITE, 0x39E7,
+                         "Aretes = poids non nul | ESC: retour au menu", false);
+    sync_screen();
+}
+
+static void draw_algo_placeholder(void) {
+    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
+    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
+    os_draw_string_small(5, 4, SDK_WHITE, 0x39E7, algo_placeholder_title, false);
+    os_draw_string_medium(12, 75, SDK_BLACK, 0xEF7D, "Fonctionnalite a venir", false);
+    os_draw_string_small(12, 105, SDK_BLACK, 0xEF7D, "La matrice reste en memoire.", false);
+    os_draw_string_small(12, 135, SDK_BLACK, 0xEF7D, "ESC : retour au menu", false);
+    sync_screen();
+}
+
+static void traiter_touche_matrix_menu(int key) {
+    if (key == KEY_CTRL_UP) {
+        matrix_menu_sel = (matrix_menu_sel + 2) % 3;
+    } else if (key == KEY_CTRL_DOWN) {
+        matrix_menu_sel = (matrix_menu_sel + 1) % 3;
+    } else if (key == KEY_CTRL_EXIT) {
+        mode_actuel = MODE_CALC;
+    } else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
+        if (matrix_menu_sel == 0) {
+            mode_actuel = MODE_MST_VIEW;
+        } else {
+            algo_placeholder_title = matrix_menu_sel == 1 ? "MAXIMAL FLOW" : "LATEST COMMUN ANCESTOR";
+            mode_actuel = MODE_ALGO_PLACEHOLDER;
+        }
+    }
 }
 
 /* =====================================================
@@ -449,6 +712,123 @@ static void traiter_touche_graph_input(int key) {
 }
 
 /* =====================================================
+   TRAITEMENT DES TOUCHES : MATRICE D'ADJACENCE
+   ===================================================== */
+static void traiter_touche_matrix_size(int key) {
+    if (key == KEY_CTRL_EXIT) {
+        mode_actuel = MODE_CALC;
+    }
+    else if (key == KEY_CTRL_AC) {
+        matrix_size_text[0] = '\0';
+    }
+    else if (key == KEY_CTRL_DEL) {
+        int len = (int)strlen(matrix_size_text);
+        if (len > 0) matrix_size_text[len - 1] = '\0';
+    }
+    else if (key >= '0' && key <= '9') {
+        int len = (int)strlen(matrix_size_text);
+        if (len < 2) {
+            matrix_size_text[len] = (char)key;
+            matrix_size_text[len + 1] = '\0';
+        }
+    }
+    else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
+        int n = atoi(matrix_size_text);
+        if (n < 1 || n > MATRIX_MAX_VERTICES) {
+            strcpy(matrix_size_text, "3");
+            return;
+        }
+
+        adjacency_vertex_count = n;
+        memset(adjacency_matrix, 0, sizeof(adjacency_matrix));
+        matrix_cursor_row = 0;
+        matrix_cursor_col = 0;
+        matrix_saved = 0;
+        matrix_cell_editing = 0;
+        matrix_cell_text[0] = '\0';
+        mode_actuel = MODE_MATRIX_EDIT;
+    }
+}
+
+static void valider_cellule_matrice(void) {
+    if (!matrix_cell_editing) return;
+    if (matrix_cell_text[0] == '\0') {
+        adjacency_matrix[matrix_cursor_row][matrix_cursor_col] = 0.0;
+    } else {
+        char *fin = NULL;
+        double valeur = strtod(matrix_cell_text, &fin);
+        if (fin != matrix_cell_text && *fin == '\0' && isfinite(valeur)) {
+            adjacency_matrix[matrix_cursor_row][matrix_cursor_col] = valeur;
+        }
+    }
+    matrix_cell_editing = 0;
+    matrix_cell_text[0] = '\0';
+}
+
+static void traiter_touche_matrix_edit(int key) {
+    if (key == KEY_CTRL_EXIT) {
+        valider_cellule_matrice();
+        mode_actuel = MODE_CALC;
+        return;
+    }
+
+    if (key == KEY_CTRL_UP || key == KEY_CTRL_DOWN ||
+        key == KEY_CTRL_LEFT || key == KEY_CTRL_RIGHT) {
+        valider_cellule_matrice();
+        if (key == KEY_CTRL_UP)
+            matrix_cursor_row = (matrix_cursor_row + adjacency_vertex_count - 1) % adjacency_vertex_count;
+        else if (key == KEY_CTRL_DOWN)
+            matrix_cursor_row = (matrix_cursor_row + 1) % adjacency_vertex_count;
+        else if (key == KEY_CTRL_LEFT)
+            matrix_cursor_col = (matrix_cursor_col + adjacency_vertex_count - 1) % adjacency_vertex_count;
+        else
+            matrix_cursor_col = (matrix_cursor_col + 1) % adjacency_vertex_count;
+        return;
+    }
+
+    if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
+        valider_cellule_matrice();
+        matrix_saved = 1;
+        matrix_menu_sel = 0;
+        mode_actuel = MODE_MATRIX_MENU;
+        return;
+    }
+
+    if (key == KEY_CTRL_AC) {
+        matrix_cell_text[0] = '\0';
+        matrix_cell_editing = 1;
+        return;
+    }
+
+    if (key == KEY_CTRL_DEL) {
+        if (!matrix_cell_editing) {
+            matrix_cell_text[0] = '\0';
+            matrix_cell_editing = 1;
+        } else {
+            int len = (int)strlen(matrix_cell_text);
+            if (len > 0) matrix_cell_text[len - 1] = '\0';
+        }
+        return;
+    }
+
+    if ((key >= '0' && key <= '9') || key == '.' || key == '-') {
+        if (!matrix_cell_editing) {
+            matrix_cell_text[0] = '\0';
+            matrix_cell_editing = 1;
+        }
+        int len = (int)strlen(matrix_cell_text);
+        if (len < (int)sizeof(matrix_cell_text) - 1) {
+            // Un seul signe moins, uniquement au debut.
+            if (key == '-' && len != 0) return;
+            // Un seul separateur decimal.
+            if (key == '.' && strchr(matrix_cell_text, '.') != NULL) return;
+            matrix_cell_text[len] = (char)key;
+            matrix_cell_text[len + 1] = '\0';
+        }
+    }
+}
+
+/* =====================================================
    MAIN
    ===================================================== */
 int main(int argc, char *argv[]) {
@@ -462,13 +842,24 @@ int main(int argc, char *argv[]) {
         else if (mode_actuel == MODE_GRAPH_MENU)  draw_graph_menu();
         else if (mode_actuel == MODE_GRAPH_INPUT) draw_graph_input();
         else if (mode_actuel == MODE_GRAPH_VIEW)  draw_graph_view();
+        else if (mode_actuel == MODE_MATRIX_SIZE) draw_matrix_size();
+        else if (mode_actuel == MODE_MATRIX_EDIT) draw_matrix_edit();
+        else if (mode_actuel == MODE_MATRIX_MENU) draw_matrix_menu();
+        else if (mode_actuel == MODE_MST_VIEW) draw_mst_graph();
+        else if (mode_actuel == MODE_ALGO_PLACEHOLDER) draw_algo_placeholder();
 
         int key = getkey(1);
         if (key == KEY_SHUTDOWN) break;
 
         if (mode_actuel == MODE_CALC) {
             if (key == KEY_CTRL_EXIT) break;
-            if (key == KEY_CTRL_F1 || key == KEY_CTRL_F2 || key == KEY_CTRL_F5) {
+            if (key == KEY_CTRL_F5) {
+                // Sur le clavier virtuel TI-84, GRAPH envoie KEY_CTRL_F5.
+                matrix_size_text[0] = '\0';
+                strcpy(matrix_size_text, "3");
+                mode_actuel = MODE_MATRIX_SIZE;
+            } else if (key == KEY_CTRL_F1 || key == KEY_CTRL_F2) {
+                // Raccourcis deja presents pour l'editeur de fonctions.
                 mode_actuel = MODE_GRAPH_EDIT;
             } else if (key != KEY_CTRL_NOP) {
                 traiter_touche(key);
@@ -485,6 +876,21 @@ int main(int argc, char *argv[]) {
         }
         else if (mode_actuel == MODE_GRAPH_VIEW) {
             if (key == KEY_CTRL_EXIT) mode_actuel = MODE_GRAPH_EDIT;
+        }
+        else if (mode_actuel == MODE_MATRIX_SIZE) {
+            if (key != KEY_CTRL_NOP) traiter_touche_matrix_size(key);
+        }
+        else if (mode_actuel == MODE_MATRIX_EDIT) {
+            if (key != KEY_CTRL_NOP) traiter_touche_matrix_edit(key);
+        }
+        else if (mode_actuel == MODE_MATRIX_MENU) {
+            if (key != KEY_CTRL_NOP) traiter_touche_matrix_menu(key);
+        }
+        else if (mode_actuel == MODE_MST_VIEW) {
+            if (key == KEY_CTRL_EXIT) mode_actuel = MODE_MATRIX_MENU;
+        }
+        else if (mode_actuel == MODE_ALGO_PLACEHOLDER) {
+            if (key == KEY_CTRL_EXIT) mode_actuel = MODE_MATRIX_MENU;
         }
     }
 

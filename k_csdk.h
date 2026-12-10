@@ -147,8 +147,7 @@ extern "C" {
   Uint8 * SDL_GetKeyboardState(int * numkeys);
 #define SDL_GetKeyState(numkeys) ((Uint8 *)SDL_GetKeyboardState(numkeys))
 #else
-#include <SDL/SDL.h>
-#include <SDL/SDL_keysym.h>
+#include <SDL2/SDL.h>
 #endif
 #define G2_ALPHA 0xFD20  // Orange RGB565
 #define G2_SHIFT 0x31  // Bleu 

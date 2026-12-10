@@ -42,7 +42,7 @@ if(NOT SDL2_FOUND)
 endif()
 
 add_executable(host_app
-    main.c
+    main.cpp
     k_csdk.c
     k_hw.c
 )

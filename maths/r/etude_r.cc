@@ -23,7 +23,7 @@ void calculer_minimum(const FonctionEtude *f, double *x_min, double *y_min);
 #include <stdio.h>
 #include <cmath>
 #include <algorithm>
-
+//fait par IA
 extern "C" void etudier_fonction(const FonctionEtude *f) {
     printf("\n--- NOUVELLE ETUDE ---\n");
     printf("Fonction  : %s\n", f->expr);
@@ -83,7 +83,7 @@ extern "C" double calculer_integrale(const FonctionEtude *f, double a, double b)
     double fb = eval_r(f->expr, b);
     if (!std::isfinite(fa) || !std::isfinite(fb)) return NAN;
 
-    double somme = fa + fb;
+    double somme = (fa + fb)/2;
 
     double x_prec = a;
     double y_prec = fa;
@@ -92,26 +92,20 @@ extern "C" double calculer_integrale(const FonctionEtude *f, double a, double b)
         double x = a + i * long_subdiv;
         double y = (i == nsubdiv) ? fb : eval_r(f->expr, x);
         if (!std::isfinite(y)) return NAN;
-
         if (std::abs(y) > 1e7 || std::abs(y - y_prec) / std::abs(long_subdiv) > 1e4) {
             if (asymptote(f, x_prec, x)) {
                 return NAN; 
             }
         }
-
         if (i < nsubdiv) {
-            if (i % 2 == 0) {
-                somme += 2.0 * y;
-            } else {
-                somme += 4.0 * y;
-            }
+            somme += y;
         }
 
         x_prec = x;
         y_prec = y;
     }
 
-    return somme * long_subdiv / 3.0;
+    return somme * long_subdiv 
 }
 
 extern "C" void calculer_maximum(const FonctionEtude *f, double *x_max, double *y_max) {
@@ -140,7 +134,6 @@ extern "C" void calculer_maximum(const FonctionEtude *f, double *x_max, double *
             return;
         }
 
-
         if (std::abs(y) > 1e7 || std::abs(y - yavant) / std::abs(h) > 1e4) {
             if (asymptote(f, xavant, x)) {
                 *x_max = NAN;
@@ -149,7 +142,6 @@ extern "C" void calculer_maximum(const FonctionEtude *f, double *x_max, double *
             }
         }
             
-
         if (y > max) {
             max = y;
             x_du_max = x;
@@ -189,7 +181,6 @@ extern "C" void calculer_minimum(const FonctionEtude *f, double *x_min, double *
             return;
         }
 
-
         if (std::abs(y) > 1e7 || std::abs(y - yavant) / std::abs(h) > 1e4) {
             if (asymptote(f, xavant, x)) {
                 *x_min = NAN;
@@ -198,7 +189,6 @@ extern "C" void calculer_minimum(const FonctionEtude *f, double *x_min, double *
             }
         }
             
-
         if (y < min) {
             min = y;
             x_du_min = x;

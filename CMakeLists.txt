@@ -21,13 +21,6 @@ add_library(etude_r STATIC
 target_include_directories(etude_r PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/maths/r)
 target_link_libraries(etude_r PUBLIC eval_base m)
 
-# 3. Module étude sur R^2
-add_library(etude_r2 STATIC
-    maths/r2/etude_r2.cc
-)
-target_include_directories(etude_r2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/maths/r2)
-target_link_libraries(etude_r2 PUBLIC eval_base m)
-
 # 4. Module étude sur C
 add_library(etude_c STATIC
     maths/c/etude_c.cc
@@ -53,7 +46,6 @@ target_include_directories(host_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(host_app PRIVATE
     etude_r
-    etude_r2
     etude_c
     eval_base
     m

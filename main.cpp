@@ -1,7 +1,6 @@
 #include "k_csdk.h"
 #include "eval_base.h"
 #include "etude_r.h"
-#include "etude_r2.h"
 #include "etude_c.h"
 #include <string.h>
 #include <stdlib.h>

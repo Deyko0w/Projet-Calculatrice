@@ -20,10 +20,10 @@
 #define C6 6 
 #define COLOR_SELECTED ((15<<11)|(15<<5)|15)
 #if defined FX
-#define LCD_WIDTH_PX 128
+#define LCD_WIDTH_PX 380
 #define LCD_HEIGHT_PX 64
 #elif defined FXCG
-#define LCD_WIDTH_PX 384
+#define LCD_WIDTH_PX 250
 #define LCD_HEIGHT_PX 128
 #elif (defined SDL || defined HPG2) && !defined TARGET_ARM && !defined NUMWORKS && !defined NSPIRE_NEWLIB
   // simulators (PC, web): the width 320 or more (sdk_args: --width), the height 240, more when
@@ -36,7 +36,7 @@ extern int sdk_lcd_width,sdk_lcd_height;
 #define LCD_WIDTH_PX sdk_lcd_width
 #define LCD_HEIGHT_PX sdk_lcd_height
 #else
-#define LCD_WIDTH_PX 320
+#define LCD_WIDTH_PX 380
 #if defined NUMWORKS || defined NSPIRE_NEWLIB
 #define LCD_HEIGHT_PX 222
 #else
@@ -44,7 +44,7 @@ extern int sdk_lcd_width,sdk_lcd_height;
 #endif
 #endif
 
-#define VIR_LCD_PIX_W   320
+#define VIR_LCD_PIX_W   380
 #define VIR_LCD_PIX_H   240
 
 #if defined HPG1 || defined HPG2 || defined SDL

@@ -102,7 +102,7 @@ void sdk_set_width(int w){
 // keyboard shown (216 or more); the native app's defaults: -w 680 -h 310
 void sdk_args(int argc,char ** argv){
 #if !defined __EMSCRIPTEN__ && !defined TARGET_ARM
-  sdk_set_width(680); // (the native app: a PC's window, as -w 680 -h 310)
+  sdk_set_width(400); // (the native app: a PC's window, as -w 680 -h 310)
   sdk_set_height(310);
 #endif
   for (int i=1;i<argc;++i){
@@ -3391,7 +3391,7 @@ int sdk_init(){
 
 #else // Host
 #if !defined __EMSCRIPTEN__
-  sdl_scale=sdl_scale_wanted?sdl_scale_wanted:2; // the option --scale (sdk_args)
+  sdl_scale=sdl_scale_wanted?sdl_scale_wanted:1; // the option --scale (sdk_args)
 #else
   // the browser: a canvas 2 or 3 times the calculator's screen when the calculator is shown that
   // large on the device's pixels (the text drawn at that resolution, HIRES_TEXT), otherwise its
@@ -3709,7 +3709,7 @@ int back_key_pressed(){
   if (now-last<30)
     return 0;
   last=now;
-  /* Traite les événements en attente dans la file */
+  /* Traite les ï¿½vï¿½nements en attente dans la file */
   while (SDL_PollEvent(&event)){
     if (event.type == SDL_QUIT) return 1;
     if (event.type == SDL_KEYDOWN && (event.key.keysym.sym == SDLK_ESCAPE || event.key.keysym.sym == SDLK_BACKSPACE || (event.key.keysym.sym == SDLK_RSHIFT && (kbd_layout==KBD_CASIO || kbd_layout==KBD_GRAPH90)))) return 1; // (a Casio keyboard: the right Shift, AC/ON)

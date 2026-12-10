@@ -1,5 +1,6 @@
 #include <iostream>
 #include <vector>
+#include <functional>
 
 using namespace std;
 
@@ -241,27 +242,81 @@ template<typename T>
     }
 
 template<typename T>
-    vector<vector<int>> Graphe<T>::min_matching(vector<int> list){
-        int n = len();
-        vector<vector<int>> match = init_nul(n);
-        vector<int> uncoupled = list;
-        while (uncoupled.size()!=0){
-            vector<int> seen = {};
-            for (int i = 0; i<list.size(); i++){
-                if (not(contient(seen, list[i]))){
-                    int ptr_min = nearest_neighbour(list, list[i]);
-                    if (list[i] == nearest_neighbour(list, ptr_min)){
-                        match[list[i]][ptr_min]=1;
-                        match[ptr_min][list[i]]=1;
-                        seen.push_back(list[i]);
-                        seen.push_back(ptr_min);
-                    }
+vector<vector<int>> Graphe<T>::min_matching(vector<int> list) {
+
+    int n = len();
+
+    vector<vector<int>> current = init_nul(n);
+    vector<vector<int>> best = init_nul(n);
+
+    // Un nombre impair de sommets ne peut pas être apparié entièrement
+    if (list.size() % 2 != 0) {
+        return best;
+    }
+
+    bool found = false;
+    T best_cost = 0;
+
+    // Fonction récursive qui teste tous les appariements possibles
+    function<void(vector<int>, T)> search =
+        [&](vector<int> remaining, T cost) {
+
+        // Tous les sommets sont appariés
+        if (remaining.empty()) {
+
+            if (!found || cost < best_cost) {
+                best_cost = cost;
+                best = current;
+                found = true;
+            }
+
+            return;
+        }
+
+        // On prend le premier sommet
+        int a = remaining[0];
+
+        // On essaie de l'apparier avec chacun des autres
+        for (int i = 1; i < remaining.size(); i++) {
+
+            int b = remaining[i];
+
+            // Zéro signifie qu'il n'y a pas d'arête
+            if (mat[a][b] == 0) {
+                continue;
+            }
+
+            // On crée l'appariement
+            current[a][b] = 1;
+            current[b][a] = 1;
+
+            // On construit la liste sans a et b
+            vector<int> next;
+
+            for (int j = 1; j < remaining.size(); j++) {
+                if (j != i) {
+                    next.push_back(remaining[j]);
                 }
             }
-            uncoupled =  list_substraction(list, seen);
+
+            // On explore cette possibilité
+            search(next, cost + mat[a][b]);
+
+            // On annule l'appariement pour essayer une autre possibilité
+            current[a][b] = 0;
+            current[b][a] = 0;
         }
-    return match;
+    };
+
+    search(list, 0);
+
+    // Si aucun appariement complet n'a été trouvé
+    if (!found) {
+        return init_nul(n);
     }
+
+    return best;
+}
 
 template<typename T>
     vector<vector<int>> Graphe<T>::links(){
@@ -269,7 +324,7 @@ template<typename T>
         vector<vector<int>> l = init_nul(n);
         for ( int i = 0; i<n; i++){
             for ( int j = 0; j<n; j++){
-                if (get_mat()[i][j]>0 && get_mat()[i][j] != INF){
+                if (get_mat()[i][j]>0){
                     l[i][j]+=1;
                 }
             }
@@ -336,6 +391,41 @@ template<typename T>
         vector<int> min_tour = skip(eulerian);
         return min_tour;
     }
+
+
+vector<vector<int>> vect_to_mat(const vector<int>& vect, int n) {
+    vector<vector<int>> mat = init_nul(n);
+
+    // Aucun parcours à convertir
+    if (vect.empty()) {
+        return mat;
+    }
+
+    // Vérification des indices
+    for (int i = 0; i < vect.size(); ++i) {
+        if (vect[i] < 0 || vect[i] >= n) {
+            return init_nul(n);
+        }
+    }
+
+    // Création des arêtes du cycle
+    for (int i = 0; i < vect.size() - 1; ++i) {
+        int a = vect[i];
+        int b = vect[i + 1];
+
+        mat[a][b] = 1;
+        mat[b][a] = 1;
+    }
+
+    // Fermeture du cycle
+    int dernier = vect.back();
+
+    mat[dernier][vect[0]] = 1;
+    mat[vect[0]][dernier] = 1;
+
+    return mat;
+}
+
 
 // int main(){
 //     vector<vector<int>> G1 = {

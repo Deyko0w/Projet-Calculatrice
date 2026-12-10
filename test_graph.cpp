@@ -72,6 +72,10 @@ edge<T> min_vect( vector<T> vect, vector<int> exclusion, int source){
             min.pair.sink = i;
         }
     }
+    edge<T> vide;
+    if(min.length == 0){
+        return vide;
+    }
     return min;
 }
 
@@ -178,10 +182,10 @@ class Graphe{
 
 int main(){
     vector<vector<int>> G1 = {
-    {0, 1, 4, 3},
-    {1, 0, 2, 5},
-    {4, 2, 0, 6},
-    {3, 5, 6, 0}
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0}
     };
     Graphe<int> graphe(G1);
     Graphe<int> arbre = graphe.MST();

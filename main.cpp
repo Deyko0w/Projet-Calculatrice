@@ -310,10 +310,9 @@ static void draw_matrix_edit(void) {
    MENU DES ALGORITHMES ET AFFICHAGE DU GRAPHE
    ===================================================== */
 static void draw_matrix_menu(void) {
-    const char *options[3] = {
+    const char *options[2] = {
         "Minimum spanning tree",
         "Optimal Tour",
-        "Latest commun ancestor"
     };
     os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
     os_fill_rect(0, 0, LCD_WIDTH_PX, 22, 0x39E7);
@@ -491,17 +490,35 @@ static void draw_graph(void){
     sync_screen();
 }
 
+// vector<vector<int>> mat_mst;
+// vector<vector<int>> mat_tsp;
+// bool graph_calculated = false;
+
+// void calculate_graphe() {
+//     Graphe<double> graphe(
+//         adjacency_matrix_to_vector()
+//     );
+
+//     mat_mst = graphe.MST().get_mat();
+//     mat_tsp = vect_to_mat(graphe.TSP());
+//     graph_calculated = true;
+// }
+
+
 static void draw_mst_graph(void) {
     draw_graph();
     Graphe<double> graphe(adjacency_matrix_to_vector());
-    draw_red(graphe.MST().get_mat());
+    vector<vector<int>> mat_mst= graphe.MST().get_mat();
+    draw_red(mat_mst);
 }
 
 void draw_tsp_graph(void){
     draw_graph();
     Graphe<double> graphe(adjacency_matrix_to_vector());
-    draw_red(graphe.TSP().get_mat());
+    vector<vector<int>> mat_tsp= vect_to_mat(graphe.TSP(),adjacency_vertex_count);
+    draw_red(mat_tsp);
 }
+
 
 static void draw_algo_placeholder(void) {
     os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
@@ -522,15 +539,17 @@ static void traiter_touche_matrix_menu(int key) {
         mode_actuel = MODE_CALC;
     } else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
         if (matrix_menu_sel == 0) {
+            //calculate_graphe();
             mode_actuel = MODE_MST_VIEW;
         }
         if (matrix_menu_sel == 1) {
+            //calculate_graphe();
             mode_actuel = MODE_TSP_VIEW;
         } 
-        else {
-            algo_placeholder_title = matrix_menu_sel == 1 ? "MAXIMAL FLOW" : "LATEST COMMUN ANCESTOR";
-            mode_actuel = MODE_ALGO_PLACEHOLDER;
-        }
+        // else {
+        //     algo_placeholder_title = matrix_menu_sel == 1 ? "MAXIMAL FLOW" : "LATEST COMMUN ANCESTOR";
+        //     mode_actuel = MODE_ALGO_PLACEHOLDER;
+        // }
     }
 }
 

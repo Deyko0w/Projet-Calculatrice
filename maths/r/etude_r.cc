@@ -105,7 +105,7 @@ extern "C" double calculer_integrale(const FonctionEtude *f, double a, double b)
         y_prec = y;
     }
 
-    return somme * long_subdiv 
+    return somme * long_subdiv;
 }
 
 extern "C" void calculer_maximum(const FonctionEtude *f, double *x_max, double *y_max) {

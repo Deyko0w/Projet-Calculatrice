@@ -1,4 +1,5 @@
 #include "etude_c.h"
+#include "eval_base.h"
 #include <cmath>
 #include <complex>
 
@@ -20,12 +21,17 @@ static void parametrisation_cercle(double z0_re, double z0_im, double R, double 
     dz_cercle = std::complex<double>(-R * sin_t, R * cos_t);
 }
 
-// À remplacer par l'appel à votre fonction d'évaluation complexe de eval_base
 static std::complex<double> evaluer_f_complexe(const FonctionEtude *f,
                                                std::complex<double> z) {
-    (void)f;
-    (void)z;
-    return std::complex<double>(0.0, 0.0);
+    if (f == nullptr) {
+        return std::complex<double>(NAN, NAN);
+    }
+
+    double out_re = 0.0;
+    double out_im = 0.0;
+    eval_c(f->expr, z.real(), z.imag(), &out_re, &out_im);
+
+    return std::complex<double>(out_re, out_im);
 }
 
 extern "C" void int_contour_cercle(const FonctionEtude *f,
@@ -39,7 +45,7 @@ extern "C" void int_contour_cercle(const FonctionEtude *f,
         return;
     }
 
-    const int n = 1000;
+    const int n = 10000;
     const double h = (2.0 * PI) / static_cast<double>(n);
     std::complex<double> somme(0.0, 0.0);
 

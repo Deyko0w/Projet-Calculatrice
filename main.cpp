@@ -1,7 +1,7 @@
 #include "k_csdk.h"
 #include "eval_base.h"
-#include "etude_r.h"
-#include "etude_c.h"
+#include "etude_r.hpp"
+#include "etude_c.hpp"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -26,12 +26,10 @@ static void afficher_resultat(void);
 typedef enum {
     MODE_CALC,
     MODE_GRAPH_EDIT,
-    MODE_GRAPH_MENU,    // Choix (dérivée, intégrale, max, min)
+    MODE_GRAPH_MENU,    // Choix (dérivée, intégrale, max, min, graphe)
     MODE_GRAPH_INPUT,   // Saisie de x0 ou [a, b]
-    MODE_GRAPH_VIEW,
-    MODE_COMPLEX_MENU,  // Menu étude complexe (intégrale contour, module, arg, graphe)
-    MODE_COMPLEX_INPUT, // Saisie de Re(z0), Im(z0), R
-    MODE_COMPLEX_VIEW,  // Tracé du plan complexe et du contour C(z0, R)
+    MODE_GRAPH_VIEW,    // Tracé de f : R -> R
+    MODE_COMPLEX_INPUT, // Saisie de Re(z0), Im(z0), R pour l'intégrale de contour
     MODE_MATRIX_SIZE,   // Saisie du nombre de sommets
     MODE_MATRIX_EDIT,   // Edition de la matrice d'adjacence
     MODE_MATRIX_MENU,   // Menu des algorithmes de graphes
@@ -52,7 +50,7 @@ static char champ_ymax[32]  = "10";
 // 0=Fonction, 1=Type, 2=xmin, 3=xmax, 4=ymin, 5=ymax
 static int champ_sel = 0;
 static FonctionEtude etude_courante;
-static int menu_sel = 0;               // 0=Derivee, 1=Integrale, 2=Max, 3=Min
+static int menu_sel = 0;               // 0=Derivee, 1=Integrale, 2=Max, 3=Min, 4=Graphe
 static char resultat_etude[128] = "";  // Résultat affiché en bas du menu
 static int input_mode = 0;             // 0=saisie x0, 1=saisie a et b
 static int input_sel = 0;              // 0=premier champ, 1=deuxieme champ
@@ -60,10 +58,9 @@ static char champ_x0[32] = "0";
 static char champ_a[32]  = "0";
 static char champ_b[32]  = "1";
 
-// Données étude complexe (calquées sur l'étude réelle)
-static int complex_menu_sel = 0;          // 0=Integrale, 1=Module, 2=Argument, 3=Graphe
+// Données étude complexe (uniquement intégrale de contour)
 static char resultat_complexe[128] = "";
-static int complex_input_sel = 0;         // 0=Re(z0), 1=Im(z0), 2=R
+static int complex_input_sel = 0;      // 0=Re(z0), 1=Im(z0), 2=R
 static char champ_z0_re[32] = "0";
 static char champ_z0_im[32] = "0";
 static char champ_R[32]     = "1";
@@ -75,6 +72,9 @@ static double dernier_res_im = NAN;
    ===================================================== */
 #define MATRIX_MAX_VERTICES 8
 
+// Matrice accessible au reste du programme.
+// adjacency_matrix[i][j] contient le poids de l'arc i -> j.
+// La valeur 0 signifie qu'aucun arc n'est present.
 double adjacency_matrix[MATRIX_MAX_VERTICES][MATRIX_MAX_VERTICES] = {{0.0}};
 int adjacency_vertex_count = 0;
 
@@ -95,6 +95,7 @@ static void draw_mst_graph(void);
 static void draw_tsp_graph(void);
 static void draw_algo_placeholder(void);
 static void traiter_touche_matrix_menu(int key);
+static void graph_draw_line(int x0, int y0, int x1, int y1, int color);
 
 std::vector<std::vector<double>> adjacency_matrix_to_vector() {
     int n = adjacency_vertex_count;
@@ -156,6 +157,8 @@ static void draw_graph_edit(void) {
 }
 
 static void draw_graph_view(void) {
+    int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
+
     os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, SDK_WHITE);
     os_fill_rect(0, 0, LCD_WIDTH_PX, 18, 0x39E7);
 
@@ -164,8 +167,80 @@ static void draw_graph_view(void) {
              nom_type(etude_courante.type), etude_courante.expr);
     os_draw_string_small(4, 3, SDK_WHITE, 0x39E7, titre, false);
 
-    os_draw_string_medium(20, 90, SDK_BLACK, SDK_WHITE, "Etude envoyee au module maths !", false);
-    os_draw_string_small(20, 115, 0x39E7, SDK_WHITE, "ESC : retour parametres", false);
+    if (etude_courante.type != TYPE_2D) {
+        os_draw_string_medium(20, 90, SDK_BLACK, SDK_WHITE, "Etude envoyee au module maths !", false);
+        os_draw_string_small(20, 115, 0x39E7, SDK_WHITE, "ESC : retour parametres", false);
+        sync_screen();
+        return;
+    }
+
+    double xmin = etude_courante.xmin;
+    double xmax = etude_courante.xmax;
+    double ymin = etude_courante.ymin;
+    double ymax = etude_courante.ymax;
+    if (xmin >= xmax) { xmin = -10.0; xmax = 10.0; }
+    if (ymin >= ymax) { ymin = -10.0; ymax = 10.0; }
+
+    int plot_top = 18;
+    int plot_bottom = help_y - 1;
+    int plot_h = plot_bottom - plot_top;
+    if (plot_h < 20) plot_h = 20;
+
+    auto to_px = [&](double x) -> int {
+        return (int)round(((x - xmin) / (xmax - xmin)) * (LCD_WIDTH_PX - 1));
+    };
+    auto to_py = [&](double y) -> int {
+        return plot_bottom - (int)round(((y - ymin) / (ymax - ymin)) * (plot_h - 1));
+    };
+
+    // Axes x = 0 et y = 0
+    int ox = to_px(0.0);
+    int oy = to_py(0.0);
+    if (oy >= plot_top && oy <= plot_bottom) {
+        graph_draw_line(0, oy, LCD_WIDTH_PX - 1, oy, 0x8410);
+        os_draw_string_small(LCD_WIDTH_PX - 12, (oy - 12 >= plot_top) ? oy - 12 : oy + 2,
+                             SDK_BLACK, SDK_WHITE, "x", false);
+    }
+    if (ox >= 0 && ox < LCD_WIDTH_PX) {
+        graph_draw_line(ox, plot_top, ox, plot_bottom, 0x8410);
+        os_draw_string_small((ox + 3 < LCD_WIDTH_PX - 12) ? ox + 3 : ox - 12, plot_top + 2,
+                             SDK_BLACK, SDK_WHITE, "y", false);
+    }
+
+    // Tracé de la courbe y = f(x) sur [xmin, xmax]
+    int has_prev = 0;
+    int prev_x = 0, prev_y = 0;
+
+    for (int px = 0; px < LCD_WIDTH_PX; ++px) {
+        double x = xmin + ((double)px / (double)(LCD_WIDTH_PX - 1)) * (xmax - xmin);
+        double y = eval_r(etude_courante.expr, x);
+
+        if (!isfinite(y)) {
+            has_prev = 0;
+            continue;
+        }
+
+        int py = to_py(y);
+        int in_bounds = (py >= plot_top && py <= plot_bottom);
+
+        if (has_prev && abs(py - prev_y) <= plot_h) {
+            if (in_bounds || (prev_y >= plot_top && prev_y <= plot_bottom)) {
+                int y1 = prev_y < plot_top ? plot_top : (prev_y > plot_bottom ? plot_bottom : prev_y);
+                int y2 = py < plot_top ? plot_top : (py > plot_bottom ? plot_bottom : py);
+                graph_draw_line(prev_x, y1, px, y2, COLOR_BLUE);
+            }
+        } else if (in_bounds) {
+            os_set_pixel(px, py, COLOR_BLUE);
+        }
+
+        prev_x = px;
+        prev_y = py;
+        has_prev = 1;
+    }
+
+    os_fill_rect(0, help_y, LCD_WIDTH_PX, 18, 0x39E7);
+    os_draw_string_small(4, help_y + 3, SDK_WHITE, 0x39E7,
+        "Fleches:deplacer | +/-:zoom | ESC:Menu", false);
     sync_screen();
 }
 
@@ -177,25 +252,26 @@ static void draw_graph_menu(void) {
     snprintf(titre, sizeof(titre), "ETUDE (R) : %s", etude_courante.expr);
     os_draw_string_small(6, 4, SDK_WHITE, 0x39E7, titre, false);
 
-    const char *options[4] = {
+    const char *options[5] = {
         "1. Deriver en un point x0",
         "2. Integrer entre a et b",
         "3. Trouver le Maximum",
-        "4. Trouver le Minimum"
+        "4. Trouver le Minimum",
+        "5. Tracer le graphe"
     };
 
-    for (int i = 0; i < 4; i++) {
-        int y = 26 + i * 25;
+    for (int i = 0; i < 5; i++) {
+        int y = 23 + i * 21;
         int sel = (i == menu_sel);
         int bg = sel ? 0x02D9 : SDK_WHITE;
         int fg = sel ? SDK_WHITE : SDK_BLACK;
 
-        os_fill_rect(6, y, LCD_WIDTH_PX - 12, 22, bg);
-        os_draw_string_medium(12, y + 4, fg, bg, options[i], false);
+        os_fill_rect(6, y, LCD_WIDTH_PX - 12, 19, bg);
+        os_draw_string_small(12, y + 4, fg, bg, options[i], false);
     }
 
-    os_fill_rect(6, 130, LCD_WIDTH_PX - 12, 36, SDK_WHITE);
-    os_draw_string_small(10, 134, 0x39E7, SDK_WHITE, "Resultat :", false);
+    os_fill_rect(6, 132, LCD_WIDTH_PX - 12, 34, SDK_WHITE);
+    os_draw_string_small(10, 135, 0x39E7, SDK_WHITE, "Resultat :", false);
     os_draw_string_medium(10, 148, SDK_BLACK, SDK_WHITE, resultat_etude, false);
 
     int y_aide = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
@@ -239,7 +315,7 @@ static void draw_graph_input(void) {
 }
 
 /* =====================================================
-   ETUDE COMPLEXE : MENU, SAISIE ET GRAPHE C(z0, R)
+   ETUDE COMPLEXE : INTEGRALE DE CONTOUR C(z0, R)
    ===================================================== */
 static void executer_calcul_complexe(void) {
     double z0_re = strtod(champ_z0_re, NULL);
@@ -256,47 +332,10 @@ static void executer_calcul_complexe(void) {
     }
 }
 
-static void draw_complex_menu(void) {
-    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
-    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
-
-    char titre[160];
-    snprintf(titre, sizeof(titre), "ETUDE (C) : %s", etude_courante.expr);
-    os_draw_string_small(6, 4, SDK_WHITE, 0x39E7, titre, false);
-
-    const char *options[4] = {
-        "1. Integrale contour C(z0,R)",
-        "2. Module |I| de l'integrale",
-        "3. Argument arg(I) (rad)",
-        "4. Graphe plan complexe C"
-    };
-
-    for (int i = 0; i < 4; i++) {
-        int y = 26 + i * 25;
-        int sel = (i == complex_menu_sel);
-        int bg = sel ? 0x02D9 : SDK_WHITE;
-        int fg = sel ? SDK_WHITE : SDK_BLACK;
-
-        os_fill_rect(6, y, LCD_WIDTH_PX - 12, 22, bg);
-        os_draw_string_medium(12, y + 4, fg, bg, options[i], false);
-    }
-
-    os_fill_rect(6, 130, LCD_WIDTH_PX - 12, 36, SDK_WHITE);
-    os_draw_string_small(10, 134, 0x39E7, SDK_WHITE, "Resultat :", false);
-    os_draw_string_medium(10, 148, SDK_BLACK, SDK_WHITE, resultat_complexe, false);
-
-    int y_aide = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
-    os_fill_rect(0, y_aide, LCD_WIDTH_PX, 18, 0x39E7);
-    os_draw_string_small(4, y_aide + 3, SDK_WHITE, 0x39E7,
-        "Haut/Bas:choix | EXE:Lancer | ESC:Retour", false);
-
-    sync_screen();
-}
-
 static void draw_complex_input(void) {
     os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, 0xEF7D);
     os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
-    os_draw_string_medium(6, 3, SDK_WHITE, 0x39E7, "CONTOUR CERCLE C(z0, R)", false);
+    os_draw_string_medium(6, 3, SDK_WHITE, 0x39E7, "INTEGRALE CONTOUR C(z0, R)", false);
 
     const char *labels[3] = { "Re(z0) =", "Im(z0) =", "R      =" };
     const char *vals[3]   = { champ_z0_re, champ_z0_im, champ_R };
@@ -312,10 +351,14 @@ static void draw_complex_input(void) {
         os_draw_string_medium(72, y + 5, fg, bg, vals[i], false);
     }
 
+    os_fill_rect(6, 126, LCD_WIDTH_PX - 12, 34, SDK_WHITE);
+    os_draw_string_small(10, 129, 0x39E7, SDK_WHITE, "Resultat :", false);
+    os_draw_string_medium(10, 142, SDK_BLACK, SDK_WHITE, resultat_complexe, false);
+
     int y_aide = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
     os_fill_rect(0, y_aide, LCD_WIDTH_PX, 18, 0x39E7);
     os_draw_string_small(4, y_aide + 3, SDK_WHITE, 0x39E7,
-        "Haut/Bas:champ | EXE:Calculer | ESC:Annuler", false);
+        "Haut/Bas:champ | EXE:Calculer | ESC:Retour", false);
 
     sync_screen();
 }
@@ -352,6 +395,7 @@ static void draw_matrix_edit(void) {
              adjacency_vertex_count, adjacency_vertex_count);
     os_draw_string_small(5, 4, SDK_WHITE, 0x39E7, titre, false);
 
+    // Les cases sont assez compactes pour afficher jusqu'a 8 sommets.
     const int cell_w = 34;
     const int cell_h = 16;
     const int x0 = (LCD_WIDTH_PX - adjacency_vertex_count * cell_w) / 2;
@@ -382,6 +426,7 @@ static void draw_matrix_edit(void) {
             if (selected && matrix_cell_editing) {
                 snprintf(value, sizeof(value), "%s_", matrix_cell_text);
             } else {
+                // Format compact pour tenir dans une cellule.
                 snprintf(value, sizeof(value), "%.2g", adjacency_matrix[i][j]);
             }
             os_draw_string_small(x + 3, y + 4, fg, bg, value, false);
@@ -407,7 +452,7 @@ static void draw_matrix_menu(void) {
     os_fill_rect(0, 0, LCD_WIDTH_PX, 22, 0x39E7);
     os_draw_string_medium(7, 4, SDK_WHITE, 0x39E7, "GRAPH ALGORITHMS", false);
 
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         int y = 42 + i * 42;
         int bg = (i == matrix_menu_sel) ? 0x02D9 : SDK_WHITE;
         int fg = (i == matrix_menu_sel) ? SDK_WHITE : SDK_BLACK;
@@ -450,102 +495,19 @@ static void graph_draw_circle(int cx, int cy, int radius, int color) {
     }
 }
 
-static void draw_complex_view(void) {
-    double z0_re = strtod(champ_z0_re, NULL);
-    double z0_im = strtod(champ_z0_im, NULL);
-    double R     = strtod(champ_R, NULL);
-
-    double xmin = etude_courante.xmin;
-    double xmax = etude_courante.xmax;
-    double ymin = etude_courante.ymin;
-    double ymax = etude_courante.ymax;
-    if (xmin >= xmax) { xmin = -5.0; xmax = 5.0; }
-    if (ymin >= ymax) { ymin = -5.0; ymax = 5.0; }
-
-    int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
-    int info_y = help_y - 16;
-    int plot_top = 20;
-    int plot_bottom = info_y - 2;
-    int plot_h = plot_bottom - plot_top;
-    if (plot_h < 20) plot_h = 20;
-
-    os_fill_rect(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, SDK_WHITE);
-    os_fill_rect(0, 0, LCD_WIDTH_PX, 20, 0x39E7);
-
-    char titre[96];
-    snprintf(titre, sizeof(titre), "C(%.2g%+.2gi, R=%.2g) | f(z)=%.16s",
-             z0_re, z0_im, R, etude_courante.expr);
-    os_draw_string_small(4, 4, SDK_WHITE, 0x39E7, titre, false);
-
-    // Conversion affixe (x + i*y) -> pixels
-    auto to_px = [&](double x) -> int {
-        return (int)round(((x - xmin) / (xmax - xmin)) * (LCD_WIDTH_PX - 1));
-    };
-    auto to_py = [&](double y) -> int {
-        return plot_bottom - (int)round(((y - ymin) / (ymax - ymin)) * (plot_h - 1));
-    };
-
-    // Axes Re(z) et Im(z)
-    int ox = to_px(0.0);
-    int oy = to_py(0.0);
-    if (oy >= plot_top && oy <= plot_bottom) {
-        graph_draw_line(0, oy, LCD_WIDTH_PX - 1, oy, 0x8410);
-        os_draw_string_small(LCD_WIDTH_PX - 18, (oy - 12 >= plot_top) ? oy - 12 : oy + 2,
-                             SDK_BLACK, SDK_WHITE, "Re", false);
-    }
-    if (ox >= 0 && ox < LCD_WIDTH_PX) {
-        graph_draw_line(ox, plot_top, ox, plot_bottom, 0x8410);
-        os_draw_string_small((ox + 3 < LCD_WIDTH_PX - 18) ? ox + 3 : ox - 18, plot_top + 2,
-                             SDK_BLACK, SDK_WHITE, "Im", false);
-    }
-
-    // Centre z0 (croix rouge)
-    int cx = to_px(z0_re);
-    int cy = to_py(z0_im);
-    if (cy >= plot_top && cy <= plot_bottom) {
-        graph_draw_line(cx - 3, cy, cx + 3, cy, COLOR_RED);
-        graph_draw_line(cx, cy - 3, cx, cy + 3, COLOR_RED);
-    }
-
-    // Contour circulaire C(z0, R) en bleu (sens direct)
-    if (R > 0.0) {
-        const int nb_seg = 100;
-        int prev_x = to_px(z0_re + R);
-        int prev_y = to_py(z0_im);
-        for (int i = 1; i <= nb_seg; ++i) {
-            double t = (2.0 * PI * i) / nb_seg;
-            int px = to_px(z0_re + R * cos(t));
-            int py = to_py(z0_im + R * sin(t));
-            if (prev_y >= plot_top && prev_y <= plot_bottom &&
-                py >= plot_top && py <= plot_bottom) {
-                graph_draw_line(prev_x, prev_y, px, py, COLOR_BLUE);
-            }
-            prev_x = px;
-            prev_y = py;
-        }
-    }
-
-    // Bandeau résultat de l'intégrale de contour
-    os_fill_rect(0, info_y, LCD_WIDTH_PX, 16, 0xEF7D);
-    os_draw_string_small(4, info_y + 2, SDK_BLACK, 0xEF7D, resultat_complexe, false);
-
-    os_fill_rect(0, help_y, LCD_WIDTH_PX, 18, 0x39E7);
-    os_draw_string_small(4, help_y + 3, SDK_WHITE, 0x39E7,
-        "Fleches:z0 | +/-:R | ESC:Menu", false);
-    sync_screen();
-}
-
 void draw_red(const std::vector<std::vector<int>>& mat) {
     int n = (int)mat.size();
 
     if (n <= 0 || n > MATRIX_MAX_VERTICES)
         return;
 
+    // Vérification que la matrice est carrée
     for (int i = 0; i < n; i++) {
         if ((int)mat[i].size() != n)
             return;
     }
 
+    // Même calcul de position que dans draw_mst_graph()
     int cx = LCD_WIDTH_PX / 2;
 
     int help_y = LCD_HEIGHT_PX - 2 * prime_statusarea - 16;
@@ -565,6 +527,7 @@ void draw_red(const std::vector<std::vector<int>>& mat) {
     int vx[MATRIX_MAX_VERTICES];
     int vy[MATRIX_MAX_VERTICES];
 
+    // Calcul des coordonnées des sommets
     for (int i = 0; i < n; i++) {
         double angle = -M_PI / 2.0 + 2.0 * M_PI * i / n;
 
@@ -572,6 +535,7 @@ void draw_red(const std::vector<std::vector<int>>& mat) {
         vy[i] = cy + (int)(radius * sin(angle));
     }
 
+    // Dessin des arêtes du MST en rouge
     for (int i = 0; i < n; i++) {
         for (int j = i + 1; j < n; j++) {
 
@@ -612,24 +576,36 @@ static void draw_graph(void){
         return;
     }
 
+    // Positions sur un cercle : sommets d'un n-gone regulier.
     for (int i = 0; i < n; ++i) {
         double angle = -1.57079632679489661923 + 6.28318530717958647692 * i / n;
         vx[i] = cx + (int)(radius * cos(angle));
         vy[i] = cy + (int)(radius * sin(angle));
     }
 
+    // Une ligne par paire de sommets reliee dans au moins un sens.
     for (int i = 0; i < n; ++i) {
         for (int j = i + 1; j < n; ++j) {
             double wij = adjacency_matrix[i][j];
             double wji = adjacency_matrix[j][i];
             if (wij != 0.0 || wji != 0.0) {
+                char poids[24];
+                int mx = (vx[i] + vx[j]) / 2;
+                int my = (vy[i] + vy[j]) / 2;
+                if (wij != 0.0 && wji != 0.0) {
+                    snprintf(poids, sizeof(poids), "%.3g", wij, wji);
+                } else {
+                    snprintf(poids, sizeof(poids), "%.4g", wij != 0.0 ? wij : wji);
+                }
                 graph_draw_line(vx[i], vy[i], vx[j], vy[j], 0x4208);
             }
         }
     }
 
+    // Sommets dessines par-dessus les aretes.
     for (int i = 0; i < n; ++i) {
         graph_draw_circle(vx[i], vy[i], vertex_radius, 0x001F);
+        // Petit fond blanc pour garantir la lisibilite du numero.
         os_fill_rect(vx[i] - 7, vy[i] - 5, 14, 10, SDK_WHITE);
         char label[4];
         snprintf(label, sizeof(label), "%d", i + 1);
@@ -669,9 +645,9 @@ static void draw_algo_placeholder(void) {
 
 static void traiter_touche_matrix_menu(int key) {
     if (key == KEY_CTRL_UP) {
-        matrix_menu_sel = (matrix_menu_sel + 1) % 2;
+        matrix_menu_sel = (matrix_menu_sel + 2) % 3;
     } else if (key == KEY_CTRL_DOWN) {
-        matrix_menu_sel = (matrix_menu_sel + 1) % 2;
+        matrix_menu_sel = (matrix_menu_sel + 1) % 3;
     } else if (key == KEY_CTRL_EXIT) {
         mode_actuel = MODE_CALC;
     } else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
@@ -853,8 +829,8 @@ static void traiter_touche_graph_edit(int key) {
             resultat_complexe[0] = '\0';
             dernier_res_re = NAN;
             dernier_res_im = NAN;
-            complex_menu_sel = 0;
-            mode_actuel = MODE_COMPLEX_MENU;
+            complex_input_sel = 0;
+            mode_actuel = MODE_COMPLEX_INPUT;
         }
     }
     else if (key == KEY_CTRL_EXIT) {
@@ -896,10 +872,10 @@ static void traiter_touche_graph_edit(int key) {
 
 static void traiter_touche_graph_menu(int key) {
     if (key == KEY_CTRL_UP) {
-        menu_sel = (menu_sel + 3) % 4;
+        menu_sel = (menu_sel + 4) % 5;
     }
     else if (key == KEY_CTRL_DOWN) {
-        menu_sel = (menu_sel + 1) % 4;
+        menu_sel = (menu_sel + 1) % 5;
     }
     else if (key == KEY_CTRL_EXIT) {
         mode_actuel = MODE_GRAPH_EDIT;
@@ -924,6 +900,9 @@ static void traiter_touche_graph_menu(int key) {
             double xm = 0, ym = 0;
             calculer_minimum(&etude_courante, &xm, &ym);
             snprintf(resultat_etude, sizeof(resultat_etude), "Min: y=%.4g (x=%.4g)", ym, xm);
+        }
+        else if (menu_sel == 4) {
+            mode_actuel = MODE_GRAPH_VIEW;
         }
     }
 }
@@ -966,49 +945,50 @@ static void traiter_touche_graph_input(int key) {
     }
 }
 
-/* =====================================================
-   TRAITEMENT DES TOUCHES (ETUDE COMPLEXE)
-   ===================================================== */
-static void traiter_touche_complex_menu(int key) {
-    if (key == KEY_CTRL_UP) {
-        complex_menu_sel = (complex_menu_sel + 3) % 4;
+static void traiter_touche_graph_view(int key) {
+    if (key == KEY_CTRL_EXIT) {
+        mode_actuel = (etude_courante.type == TYPE_2D) ? MODE_GRAPH_MENU : MODE_GRAPH_EDIT;
+        return;
     }
-    else if (key == KEY_CTRL_DOWN) {
-        complex_menu_sel = (complex_menu_sel + 1) % 4;
-    }
-    else if (key == KEY_CTRL_EXIT) {
-        mode_actuel = MODE_GRAPH_EDIT;
-    }
-    else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
-        if (complex_menu_sel == 0) {
-            complex_input_sel = 0;
-            mode_actuel = MODE_COMPLEX_INPUT;
-        }
-        else if (complex_menu_sel == 1) {
-            if (!isfinite(dernier_res_re) || !isfinite(dernier_res_im)) {
-                executer_calcul_complexe();
-            }
-            if (isfinite(dernier_res_re) && isfinite(dernier_res_im)) {
-                double mod = complexe_module(dernier_res_re, dernier_res_im);
-                snprintf(resultat_complexe, sizeof(resultat_complexe), "|I| = %.6g", mod);
-            }
-        }
-        else if (complex_menu_sel == 2) {
-            if (!isfinite(dernier_res_re) || !isfinite(dernier_res_im)) {
-                executer_calcul_complexe();
-            }
-            if (isfinite(dernier_res_re) && isfinite(dernier_res_im)) {
-                double arg = complexe_argument(dernier_res_re, dernier_res_im);
-                snprintf(resultat_complexe, sizeof(resultat_complexe), "arg(I) = %.5f rad", arg);
-            }
-        }
-        else if (complex_menu_sel == 3) {
-            executer_calcul_complexe();
-            mode_actuel = MODE_COMPLEX_VIEW;
-        }
+    if (etude_courante.type != TYPE_2D) return;
+
+    double dx = etude_courante.xmax - etude_courante.xmin;
+    double dy = etude_courante.ymax - etude_courante.ymin;
+    if (dx <= 0.0) dx = 20.0;
+    if (dy <= 0.0) dy = 20.0;
+
+    if (key == KEY_CTRL_LEFT) {
+        etude_courante.xmin -= dx * 0.1;
+        etude_courante.xmax -= dx * 0.1;
+    } else if (key == KEY_CTRL_RIGHT) {
+        etude_courante.xmin += dx * 0.1;
+        etude_courante.xmax += dx * 0.1;
+    } else if (key == KEY_CTRL_UP) {
+        etude_courante.ymin += dy * 0.1;
+        etude_courante.ymax += dy * 0.1;
+    } else if (key == KEY_CTRL_DOWN) {
+        etude_courante.ymin -= dy * 0.1;
+        etude_courante.ymax -= dy * 0.1;
+    } else if (key == KEY_CHAR_PLUS) {
+        double cx = 0.5 * (etude_courante.xmin + etude_courante.xmax);
+        double cy = 0.5 * (etude_courante.ymin + etude_courante.ymax);
+        etude_courante.xmin = cx - dx * 0.4;
+        etude_courante.xmax = cx + dx * 0.4;
+        etude_courante.ymin = cy - dy * 0.4;
+        etude_courante.ymax = cy + dy * 0.4;
+    } else if (key == KEY_CHAR_MINUS) {
+        double cx = 0.5 * (etude_courante.xmin + etude_courante.xmax);
+        double cy = 0.5 * (etude_courante.ymin + etude_courante.ymax);
+        etude_courante.xmin = cx - dx * 0.625;
+        etude_courante.xmax = cx + dx * 0.625;
+        etude_courante.ymin = cy - dy * 0.625;
+        etude_courante.ymax = cy + dy * 0.625;
     }
 }
 
+/* =====================================================
+   TRAITEMENT DES TOUCHES (ETUDE COMPLEXE)
+   ===================================================== */
 static void traiter_touche_complex_input(int key) {
     char *cible = (complex_input_sel == 0) ? champ_z0_re :
                   (complex_input_sel == 1) ? champ_z0_im : champ_R;
@@ -1020,7 +1000,7 @@ static void traiter_touche_complex_input(int key) {
         complex_input_sel = (complex_input_sel + 1) % 3;
     }
     else if (key == KEY_CTRL_EXIT) {
-        mode_actuel = MODE_COMPLEX_MENU;
+        mode_actuel = MODE_GRAPH_EDIT;
     }
     else if (key == KEY_CTRL_AC) {
         cible[0] = '\0';
@@ -1031,7 +1011,6 @@ static void traiter_touche_complex_input(int key) {
     }
     else if (key == KEY_CTRL_EXE || key == '\n' || key == KEY_CHAR_CR) {
         executer_calcul_complexe();
-        mode_actuel = MODE_COMPLEX_MENU;
     }
     else if ((key >= '0' && key <= '9') || key == '.' || key == '-') {
         int l = strlen(cible);
@@ -1039,36 +1018,6 @@ static void traiter_touche_complex_input(int key) {
             cible[l] = (char)key;
             cible[l + 1] = '\0';
         }
-    }
-}
-
-static void traiter_touche_complex_view(int key) {
-    if (key == KEY_CTRL_EXIT) {
-        mode_actuel = MODE_COMPLEX_MENU;
-        return;
-    }
-
-    double z0_re = strtod(champ_z0_re, NULL);
-    double z0_im = strtod(champ_z0_im, NULL);
-    double R     = strtod(champ_R, NULL);
-
-    double span = (etude_courante.xmax > etude_courante.xmin)
-                ? (etude_courante.xmax - etude_courante.xmin) : 10.0;
-    double pas = span / 40.0;
-    int modifie = 0;
-
-    if (key == KEY_CTRL_LEFT)  { z0_re -= pas; modifie = 1; }
-    if (key == KEY_CTRL_RIGHT) { z0_re += pas; modifie = 1; }
-    if (key == KEY_CTRL_UP)    { z0_im += pas; modifie = 1; }
-    if (key == KEY_CTRL_DOWN)  { z0_im -= pas; modifie = 1; }
-    if (key == KEY_CHAR_PLUS)  { R += pas;     modifie = 1; }
-    if (key == KEY_CHAR_MINUS && R > pas * 1.1) { R -= pas; modifie = 1; }
-
-    if (modifie) {
-        snprintf(champ_z0_re, sizeof(champ_z0_re), "%.4g", z0_re);
-        snprintf(champ_z0_im, sizeof(champ_z0_im), "%.4g", z0_im);
-        snprintf(champ_R,     sizeof(champ_R),     "%.4g", R);
-        executer_calcul_complexe();
     }
 }
 
@@ -1179,7 +1128,9 @@ static void traiter_touche_matrix_edit(int key) {
         }
         int len = (int)strlen(matrix_cell_text);
         if (len < (int)sizeof(matrix_cell_text) - 1) {
+            // Un seul signe moins, uniquement au debut.
             if (key == '-' && len != 0) return;
+            // Un seul separateur decimal.
             if (key == '.' && strchr(matrix_cell_text, '.') != NULL) return;
             matrix_cell_text[len] = (char)key;
             matrix_cell_text[len + 1] = '\0';
@@ -1201,9 +1152,7 @@ int main(int argc, char *argv[]) {
         else if (mode_actuel == MODE_GRAPH_MENU)       draw_graph_menu();
         else if (mode_actuel == MODE_GRAPH_INPUT)      draw_graph_input();
         else if (mode_actuel == MODE_GRAPH_VIEW)       draw_graph_view();
-        else if (mode_actuel == MODE_COMPLEX_MENU)     draw_complex_menu();
         else if (mode_actuel == MODE_COMPLEX_INPUT)    draw_complex_input();
-        else if (mode_actuel == MODE_COMPLEX_VIEW)     draw_complex_view();
         else if (mode_actuel == MODE_MATRIX_SIZE)      draw_matrix_size();
         else if (mode_actuel == MODE_MATRIX_EDIT)      draw_matrix_edit();
         else if (mode_actuel == MODE_MATRIX_MENU)      draw_matrix_menu();
@@ -1217,10 +1166,12 @@ int main(int argc, char *argv[]) {
         if (mode_actuel == MODE_CALC) {
             if (key == KEY_CTRL_EXIT) break;
             if (key == KEY_CTRL_F5) {
+                // Sur le clavier virtuel TI-84, GRAPH envoie KEY_CTRL_F5.
                 matrix_size_text[0] = '\0';
                 strcpy(matrix_size_text, "3");
                 mode_actuel = MODE_MATRIX_SIZE;
             } else if (key == KEY_CTRL_F1 || key == KEY_CTRL_F2) {
+                // Raccourcis deja presents pour l'editeur de fonctions.
                 mode_actuel = MODE_GRAPH_EDIT;
             } else if (key != KEY_CTRL_NOP) {
                 traiter_touche(key);
@@ -1236,16 +1187,10 @@ int main(int argc, char *argv[]) {
             if (key != KEY_CTRL_NOP) traiter_touche_graph_input(key);
         }
         else if (mode_actuel == MODE_GRAPH_VIEW) {
-            if (key == KEY_CTRL_EXIT) mode_actuel = MODE_GRAPH_EDIT;
-        }
-        else if (mode_actuel == MODE_COMPLEX_MENU) {
-            if (key != KEY_CTRL_NOP) traiter_touche_complex_menu(key);
+            if (key != KEY_CTRL_NOP) traiter_touche_graph_view(key);
         }
         else if (mode_actuel == MODE_COMPLEX_INPUT) {
             if (key != KEY_CTRL_NOP) traiter_touche_complex_input(key);
-        }
-        else if (mode_actuel == MODE_COMPLEX_VIEW) {
-            if (key != KEY_CTRL_NOP) traiter_touche_complex_view(key);
         }
         else if (mode_actuel == MODE_MATRIX_SIZE) {
             if (key != KEY_CTRL_NOP) traiter_touche_matrix_size(key);

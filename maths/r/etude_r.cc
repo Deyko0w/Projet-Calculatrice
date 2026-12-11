@@ -11,7 +11,7 @@ void etudier_fonction(const FonctionEtude *f) {
     fflush(stdout);
 }
 
-static bool asymptote(const FonctionEtude *f, double u, double v) {
+bool asymptote(const FonctionEtude *f, double u, double v) {
     const double M = 1e7; 
     double fu = eval_r(f->expr, u);
     double fv = eval_r(f->expr, v);
